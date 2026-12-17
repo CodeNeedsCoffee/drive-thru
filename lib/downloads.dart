@@ -15,6 +15,7 @@ class DownloadTask {
   TaskState state = TaskState.queued;
   int received = 0;
   int? total;
+  bool cancelRequested = false;
   String? message; // saved path, or the error
 
   String get label => rel.isEmpty ? (file.name ?? '') : '$rel/${file.name}';
@@ -22,36 +23,47 @@ class DownloadTask {
       total == null || total == 0 ? null : (received / total!).clamp(0, 1).toDouble();
 }
 
-/// A one-at-a-time download queue the UI listens to.
+/// The download queue the UI listens to. Up to [parallel] files download at
+/// once, and new downloads can be added while others are still going.
 class DownloadManager extends ChangeNotifier {
-  DownloadManager(this.service);
+  DownloadManager(this.service, {this.parallel = 3});
 
   final DriveService service;
+  final int parallel;
   final List<DownloadTask> tasks = [];
   String? scanning; // folder being listed while expanding a selection
-  bool _running = false;
-  bool _cancelAll = false;
+  int _scans = 0;
+  int _active = 0;
+  bool _disposed = false;
 
-  bool get busy => _running || scanning != null;
+  bool get busy => _active > 0 || _scans > 0;
   String? lastFolder; // where the latest batch was saved
-  DownloadTask? get current =>
-      tasks.where((t) => t.state == TaskState.running).firstOrNull;
+  List<DownloadTask> get running =>
+      tasks.where((t) => t.state == TaskState.running).toList();
+  DownloadTask? get current => running.firstOrNull;
   int get finishedCount => tasks
       .where((t) => t.state != TaskState.queued && t.state != TaskState.running)
       .length;
   int get doneCount => tasks.where((t) => t.state == TaskState.done).length;
   int get failedCount => tasks.where((t) => t.state == TaskState.failed).length;
 
+  /// Overall progress, counting part-done files.
+  double? get fraction {
+    if (tasks.isEmpty) return null;
+    final partial = running.fold<double>(0, (sum, t) => sum + (t.fraction ?? 0));
+    return (finishedCount + partial) / tasks.length;
+  }
+
   Future<void> enqueue(List<drive.File> selection, String destDir) async {
     if (!busy) tasks.clear(); // a new batch starts with a clean list
-    _cancelAll = false;
     lastFolder = destDir;
+    _scans++;
     scanning = '';
-    notifyListeners();
+    _notify();
     try {
       final files = await service.expand(selection, onScan: (f) {
         scanning = f;
-        notifyListeners();
+        _notify();
       });
       for (final (f, rel) in files) {
         final t = DownloadTask(f, rel, destDir);
@@ -62,18 +74,20 @@ class DownloadManager extends ChangeNotifier {
         tasks.add(t);
       }
     } finally {
-      scanning = null;
-      notifyListeners();
+      _scans--;
+      if (_scans == 0) scanning = null;
+      _notify();
     }
-    _run();
+    _pump();
   }
 
+  /// Stops everything: queued files are dropped, running ones are cut short.
   void cancelAll() {
-    _cancelAll = true;
-    for (final t in tasks.where((t) => t.state == TaskState.queued)) {
-      t.state = TaskState.cancelled;
+    for (final t in tasks) {
+      if (t.state == TaskState.queued) t.state = TaskState.cancelled;
+      if (t.state == TaskState.running) t.cancelRequested = true;
     }
-    notifyListeners();
+    _notify();
   }
 
   void retryFailed() {
@@ -81,59 +95,71 @@ class DownloadManager extends ChangeNotifier {
       t
         ..state = TaskState.queued
         ..received = 0
+        ..cancelRequested = false
         ..message = null;
     }
-    _cancelAll = false;
-    notifyListeners();
-    _run();
+    _notify();
+    _pump();
   }
 
   void clearFinished() {
     tasks.removeWhere((t) => t.state != TaskState.queued && t.state != TaskState.running);
-    notifyListeners();
+    _notify();
   }
 
-  Future<void> _run() async {
-    if (_running) return;
-    _running = true;
-    try {
-      while (true) {
-        final next = tasks.where((t) => t.state == TaskState.queued).firstOrNull;
-        if (next == null || _cancelAll) break;
-        next.state = TaskState.running;
-        notifyListeners();
-        var lastNotify = DateTime.now();
-        try {
-          next.message = await service.download(
-            next.file,
-            next.destDir,
-            next.rel,
-            cancelled: () => _cancelAll,
-            onBytes: (r, total) {
-              next
-                ..received = r
-                ..total = total;
-              final now = DateTime.now();
-              if (now.difference(lastNotify).inMilliseconds > 100) {
-                lastNotify = now;
-                notifyListeners();
-              }
-            },
-          );
-          next.state = TaskState.done;
-        } on DownloadCancelled {
-          next.state = TaskState.cancelled;
-        } catch (e) {
-          next
-            ..state = TaskState.failed
-            ..message = _describe(e);
-        }
-        notifyListeners();
-      }
-    } finally {
-      _running = false;
-      notifyListeners();
+  /// Starts queued files until [parallel] are running.
+  void _pump() {
+    while (_active < parallel) {
+      final next = tasks.where((t) => t.state == TaskState.queued).firstOrNull;
+      if (next == null) break;
+      next.state = TaskState.running;
+      _active++;
+      _download(next).whenComplete(() {
+        _active--;
+        _notify();
+        _pump();
+      });
     }
+    _notify();
+  }
+
+  Future<void> _download(DownloadTask t) async {
+    var lastNotify = DateTime.now();
+    try {
+      t.message = await service.download(
+        t.file,
+        t.destDir,
+        t.rel,
+        cancelled: () => t.cancelRequested || _disposed,
+        onBytes: (r, total) {
+          t
+            ..received = r
+            ..total = total;
+          final now = DateTime.now();
+          if (now.difference(lastNotify).inMilliseconds > 100) {
+            lastNotify = now;
+            _notify();
+          }
+        },
+      );
+      t.state = TaskState.done;
+    } on DownloadCancelled {
+      t.state = TaskState.cancelled;
+    } catch (e) {
+      t
+        ..state = TaskState.failed
+        ..message = _describe(e);
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true; // running downloads stop at their next chunk
+    super.dispose();
   }
 
   static String _describe(Object e) {

@@ -125,7 +125,21 @@ class DriveService {
     final dir = Directory(p.join(destDir, rel));
     await dir.create(recursive: true);
     final target = _unique(p.join(dir.path, name));
+    _reserved.add(target);
+    try {
+      return await _fetch(f, export, target, onBytes, cancelled);
+    } finally {
+      _reserved.remove(target);
+    }
+  }
 
+  Future<String> _fetch(
+    drive.File f,
+    (String, String)? export,
+    String target,
+    void Function(int received, int? total)? onBytes,
+    bool Function()? cancelled,
+  ) async {
     final media = export != null
         ? await api.files.export(f.id!, export.$1,
             downloadOptions: drive.DownloadOptions.fullMedia)
@@ -155,14 +169,20 @@ class DriveService {
     return target;
   }
 
+  /// Names being downloaded right now, so two parallel downloads of the
+  /// same name don't pick the same file.
+  static final Set<String> _reserved = {};
+
+  static bool _taken(String path) => _reserved.contains(path) || File(path).existsSync();
+
   /// Never overwrite: "a.txt" -> "a (1).txt" if it exists.
   static String _unique(String path) {
-    if (!File(path).existsSync()) return path;
+    if (!_taken(path)) return path;
     final ext = p.extension(path);
     final base = path.substring(0, path.length - ext.length);
     for (var i = 1;; i++) {
       final candidate = '$base ($i)$ext';
-      if (!File(candidate).existsSync()) return candidate;
+      if (!_taken(candidate)) return candidate;
     }
   }
 }

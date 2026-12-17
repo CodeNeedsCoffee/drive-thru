@@ -9,7 +9,9 @@ look at your Drive, but it can't change or delete anything there.
 
 1. Open **Drive-Thru**.
 2. Click the big **Sign in with Google** button. Your web browser opens on
-   a Google page.
+   a Google page. If it doesn't, click **Open the browser again**. Or click
+   the little **▾** next to it, choose **Copy sign-in link**, and paste the
+   link into your browser's address bar on this computer.
 3. Pick your Google account (or type your email and password).
 4. Google may show a page that says **"Google hasn't verified this app"**.
    That is expected: click **Continue**. If you only see **Back to safety**,
@@ -18,6 +20,16 @@ look at your Drive, but it can't change or delete anything there.
    files**. Click **Continue** or **Allow**.
 6. The browser says **Signed in**. Close that tab and go back to the
    Drive-Thru window. Your Drive is there.
+7. Drive-Thru asks **Where should downloads go?** Pick one:
+   - **Same location every time:** files always go to one folder. It starts
+     as the **Google Drive** folder in your **Downloads**; click **Browse…**
+     to pick another, or type its location.
+   - **Prompt me every time:** every time you click **Download**, Drive-Thru
+     asks which folder to use.
+
+   Click **Save**. You can change this later (see below).
+
+   ![Where should downloads go?](images/download-location.png)
 
 You stay signed in, so next time Drive-Thru opens straight on your files.
 Google may ask you to sign in again from time to time; just do the same
@@ -37,7 +49,9 @@ steps.
   top left. **My Drive** takes you back.
 
 While it works, the bar at the bottom shows how far along it is, for
-example *Downloading 3 of 12*. Click **Stop** if you change your mind.
+example *Downloading 3 files at once · 4 of 12 done*. Drive-Thru downloads
+a few files at the same time, and you can start more downloads while it's
+busy. Click **Details** to see each file, or **Stop** to stop everything.
 
 ## When it's done
 
@@ -48,9 +62,9 @@ to see them.
 
 ## Where do my files go?
 
-Into the **Google Drive** folder inside your **Downloads** folder. The bar
-at the bottom always says where (*Saving to ...*). To save somewhere else,
-click **Change** and choose a folder; Drive-Thru remembers it.
+Wherever you chose after signing in. The bar at the bottom says which:
+*Saving to ...* (the same folder every time), or *Asks where to save each
+time*. To change it, click **Change** at the bottom of the window.
 
 A few things to know:
 

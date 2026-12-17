@@ -72,6 +72,11 @@ sequenceDiagram
     App->>App: Save tokens to credentials.json
 ```
 
+While it waits, **Open the browser again** reopens the same link (the
+listener is still waiting for it), and the **▾** menu next to it copies the
+link. The link only works in a browser on the same computer, because
+Google sends the browser back to `127.0.0.1`.
+
 - The app asks for a single permission (scope): `drive.readonly`, "see and
   download all your Google Drive files". It can't create, change, move,
   share or delete anything.
@@ -96,7 +101,7 @@ The sign-in code uses
 |---|---|---|
 | Sign-in tokens | `credentials.json` in the app folder | Readable only by your user (file mode `600`). Deleted by **Sign out**. |
 | Pasted client (setup-screen builds only) | `oauth_client.json` in the app folder | Not used when a client is built in. |
-| Download folder choice | `settings.json` in the app folder | Only written if you click **Change**. |
+| Download folder choice | `settings.json` in the app folder | "Same location" or "Prompt me", the folder, and the last folder picked. |
 | Downloaded files | `~/Downloads/Google Drive` (or your choice) | Ordinary files; the app never deletes them. |
 
 The app folder is:
@@ -122,7 +127,7 @@ the list is complete.
 ```mermaid
 flowchart TD
     start["Download / Download everything here"] --> expand["Walk folders:<br/>list every file inside,<br/>keep each one's sub-path"]
-    expand --> queue["Queue, one file at a time"]
+    expand --> queue["Queue, 3 files at a time"]
     queue --> kind{"Kind of file?"}
     kind -- "Ordinary file<br/>(PDF, photo, ...)" --> media["Download the bytes"]
     kind -- "Google Doc / Sheet /<br/>Slides / Drawing" --> export["Ask Google to export<br/>as .docx / .xlsx / .pptx / .png"]
@@ -143,10 +148,18 @@ flowchart TD
   ` (1)`, ` (2)`, ... added.
 - **Partial files** are written as `name.part` and renamed only when
   complete. If a download fails or is stopped, the `.part` file is deleted.
-- **The queue** (`DownloadManager`, `lib/downloads.dart`) downloads one
-  file at a time, which is gentle on Google's rate limits and easy to
-  follow. **Stop** cancels the rest; **Try again** re-queues only the files
-  that failed.
+- **The queue** (`DownloadManager`, `lib/downloads.dart`) downloads up to
+  three files at once (`parallel`), a balance between speed and Google's
+  rate limits. New downloads join the same queue while others run, each
+  with its own folder. Files downloading at the same moment never get the
+  same name: a name is reserved as soon as it's picked. **Stop** cancels
+  everything, running files included; **Try again** re-queues only the
+  files that failed.
+- **Where files go** is chosen once, after the first sign-in
+  (`lib/download_location.dart`). **Same location every time** saves to one
+  folder. **Prompt me every time** opens the folder chooser on every
+  download, starting in the folder picked last time; cancelling it
+  downloads nothing.
 
 ## Privacy, in short
 
@@ -165,7 +178,8 @@ lib/
   auth.dart            Built-in/saved client, browser sign-in, saved tokens
   drive_service.dart   Listing, folder expansion, download and export
   downloads.dart       Download queue: progress, stop, retry
-  settings.dart        Download folder preference
+  settings.dart        Where downloads go (same folder, or ask each time)
+  download_location.dart  "Where should downloads go?" dialog
   setup_wizard.dart    Setup screen for builds without a client
 scripts/
   flutter.sh           Runs flutter with the client from .env (plain or 1Password)
@@ -191,4 +205,7 @@ flutter test
 
 The widget tests run the real screens against a fake Drive (an HTTP mock),
 so they need no Google account: they check the setup screen, browsing,
-exporting a Google Doc, downloading a folder, and skipping a Google Form.
+exporting a Google Doc, downloading a folder, skipping a Google Form, the
+download-location choice, asking for a folder on each download, copying the
+sign-in link, running three downloads at once, and never giving two
+parallel downloads the same name.

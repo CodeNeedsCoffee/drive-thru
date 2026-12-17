@@ -1,10 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:googleapis_auth/auth_io.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'auth.dart';
+import 'download_location.dart';
 import 'downloads.dart';
 import 'drive_service.dart';
 import 'settings.dart';
@@ -49,6 +51,7 @@ class _RootState extends State<Root> {
   bool _signingIn = false;
   String? _error;
   int _attempt = 0;
+  String? _authUrl; // the Google sign-in link while waiting on the browser
 
   @override
   void initState() {
@@ -89,9 +92,12 @@ class _RootState extends State<Root> {
     setState(() {
       _signingIn = true;
       _error = null;
+      _authUrl = null;
     });
     try {
-      final client = await _store!.signIn(_clientId!);
+      final client = await _store!.signIn(_clientId!, onUrl: (url) {
+        if (attempt == _attempt && mounted) setState(() => _authUrl = url);
+      });
       if (attempt != _attempt) {
         client.close(); // the user pressed Cancel and maybe tried again
         return;
@@ -107,7 +113,19 @@ class _RootState extends State<Root> {
   void _cancelSignIn() => setState(() {
         _attempt++;
         _signingIn = false;
+        _authUrl = null;
       });
+
+  /// Opens the same sign-in link again (the app is still waiting for it).
+  Future<void> _reopenBrowser() async {
+    final url = _authUrl;
+    if (url == null) return _signIn();
+    if (!await AuthStore.openSignInLink(url) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No browser opened. Use the arrow next to "Open the browser again" '
+              'to copy the sign-in link, then paste it into your browser.')));
+    }
+  }
 
   static String _describeSignInError(Object e) {
     final s = '$e';
@@ -207,10 +225,15 @@ class _RootState extends State<Root> {
                   const Text('When it says "Signed in", come back here.',
                       textAlign: TextAlign.center),
                   const SizedBox(height: 16),
-                  Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
-                    OutlinedButton(onPressed: _signIn, child: const Text('Open the browser again')),
-                    TextButton(onPressed: _cancelSignIn, child: const Text('Cancel')),
-                  ]),
+                  Wrap(
+                    spacing: 8,
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SignInLinkButtons(url: _authUrl, onOpen: _reopenBrowser),
+                      TextButton(onPressed: _cancelSignIn, child: const Text('Cancel')),
+                    ],
+                  ),
                 ],
                 if (!_verified) ...[
                   const SizedBox(height: 24),
@@ -251,6 +274,47 @@ class _RootState extends State<Root> {
   }
 }
 
+/// "Open the browser again", with a menu to copy the sign-in link instead.
+class SignInLinkButtons extends StatelessWidget {
+  const SignInLinkButtons({super.key, required this.url, required this.onOpen});
+
+  final String? url;
+  final VoidCallback onOpen;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: url!));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Sign-in link copied. Paste it into a browser on this computer.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      OutlinedButton(onPressed: onOpen, child: const Text('Open the browser again')),
+      PopupMenuButton<String>(
+        tooltip: 'More sign-in options',
+        enabled: url != null,
+        icon: const Icon(Icons.arrow_drop_down),
+        itemBuilder: (context) => const [
+          PopupMenuItem(
+            value: 'copy',
+            child: ListTile(
+              leading: Icon(Icons.copy),
+              title: Text('Copy sign-in link'),
+              subtitle: Text('Paste it into a browser on this computer'),
+            ),
+          ),
+        ],
+        onSelected: (v) {
+          if (v == 'copy') _copy(context);
+        },
+      ),
+    ]);
+  }
+}
+
 class BrowserScreen extends StatefulWidget {
   const BrowserScreen({
     super.key,
@@ -258,9 +322,12 @@ class BrowserScreen extends StatefulWidget {
     required this.settings,
     required this.onSignOut,
     this.onSignInExpired,
+    this.pickFolder = pickFolderWithDialog,
   });
 
   final DriveService service;
+  /// Shows the system folder chooser; replaced in tests.
+  final FolderPicker pickFolder;
   final Settings settings;
   final VoidCallback onSignOut;
 
@@ -279,14 +346,29 @@ class _BrowserScreenState extends State<BrowserScreen> {
   String? _error;
   String _email = '';
   String _dest = '';
+  bool _picking = false; // a folder chooser is open
 
   @override
   void initState() {
     super.initState();
     widget.service.userEmail().then((e) => mounted ? setState(() => _email = e) : null,
         onError: (_) {});
-    widget.settings.downloadFolder().then((d) => mounted ? setState(() => _dest = d) : null);
+    _refreshDest();
     _load();
+    if (!widget.settings.hasDownloadChoice) {
+      // Right after the first sign-in: ask where downloads should go.
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await showDownloadLocationDialog(context,
+            settings: widget.settings, pickFolder: widget.pickFolder, firstTime: true);
+        _refreshDest();
+      });
+    }
+  }
+
+  Future<void> _refreshDest() async {
+    final d = await widget.settings.downloadFolder();
+    if (mounted) setState(() => _dest = d);
   }
 
   @override
@@ -324,19 +406,33 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _changeDest() async {
-    final picked = await FilePicker.getDirectoryPath(
-      dialogTitle: 'Where should downloads be saved?',
-      initialDirectory: _dest,
-    );
-    if (picked == null) return;
-    await widget.settings.setDownloadFolder(picked);
-    setState(() => _dest = picked);
+    await showDownloadLocationDialog(context,
+        settings: widget.settings, pickFolder: widget.pickFolder);
+    await _refreshDest();
+  }
+
+  /// The folder for this download: the saved one, or ask (null = cancelled).
+  Future<String?> _folderFor(List<drive.File> items) async {
+    if (!widget.settings.askEachTime) return _dest.isEmpty ? null : _dest;
+    if (_picking) return null; // one chooser at a time
+    _picking = true;
+    try {
+      final what = items.length == 1 ? '"${items.first.name}"' : '${items.length} items';
+      final picked = await widget.pickFolder(
+          'Where should $what be saved?', widget.settings.lastAskedFolder ?? _dest);
+      if (picked != null) await widget.settings.setLastAskedFolder(picked);
+      return picked;
+    } finally {
+      _picking = false;
+    }
   }
 
   Future<void> _downloadItems(List<drive.File> items) async {
-    if (_dest.isEmpty || items.isEmpty) return;
+    if (items.isEmpty) return;
+    final folder = await _folderFor(items);
+    if (folder == null || !mounted) return;
     try {
-      await _downloads.enqueue(items, _dest);
+      await _downloads.enqueue(items, folder);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -421,6 +517,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
           _DownloadBar(
             manager: _downloads,
             dest: _dest,
+            askEachTime: widget.settings.askEachTime,
             onChangeDest: _changeDest,
           ),
         ],
@@ -489,15 +586,32 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
 /// The strip at the bottom: where files go, progress, and "Open folder".
 class _DownloadBar extends StatelessWidget {
-  const _DownloadBar({required this.manager, required this.dest, required this.onChangeDest});
+  const _DownloadBar({
+    required this.manager,
+    required this.dest,
+    required this.askEachTime,
+    required this.onChangeDest,
+  });
 
   final DownloadManager manager;
   final String dest;
+  final bool askEachTime;
   final VoidCallback onChangeDest;
 
   Future<void> _openFolder(String path) async {
     await launchUrl(Uri.file(path));
   }
+
+  void _showDetails(BuildContext context) => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Download details'),
+          content: SizedBox(width: 520, height: 420, child: DownloadsPanel(manager: manager)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -513,20 +627,24 @@ class _DownloadBar extends StatelessWidget {
             text: 'Getting ready…',
           );
         } else if (manager.busy) {
-          final cur = manager.current;
+          final running = manager.running;
+          final text = running.length == 1
+              ? 'Downloading ${manager.finishedCount + 1} of $total: ${running.first.file.name}'
+              : running.isEmpty
+                  ? 'Getting ready…'
+                  : 'Downloading ${running.length} files at once · '
+                      '${manager.finishedCount} of $total done';
           status = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _Status(
               icon: const Icon(Icons.downloading),
-              text: 'Downloading ${manager.finishedCount + 1} of $total'
-                  '${cur != null ? ': ${cur.file.name}' : ''}',
-              action: TextButton(onPressed: manager.cancelAll, child: const Text('Stop')),
+              text: text,
+              action: Wrap(spacing: 8, children: [
+                TextButton(onPressed: () => _showDetails(context), child: const Text('Details')),
+                TextButton(onPressed: manager.cancelAll, child: const Text('Stop')),
+              ]),
             ),
             const SizedBox(height: 6),
-            LinearProgressIndicator(
-              value: total == 0
-                  ? null
-                  : (manager.finishedCount + (cur?.fraction ?? 0)) / total,
-            ),
+            LinearProgressIndicator(value: manager.fraction),
           ]);
         } else if (total > 0) {
           final failed = manager.failedCount;
@@ -539,21 +657,7 @@ class _DownloadBar extends StatelessWidget {
             action: Wrap(spacing: 8, children: [
               if (failed > 0)
                 TextButton(onPressed: manager.retryFailed, child: const Text('Try again')),
-              TextButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Download details'),
-                    content: SizedBox(
-                        width: 520, height: 420, child: DownloadsPanel(manager: manager)),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(context), child: const Text('Close')),
-                    ],
-                  ),
-                ),
-                child: const Text('Details'),
-              ),
+              TextButton(onPressed: () => _showDetails(context), child: const Text('Details')),
               FilledButton.icon(
                 onPressed: () => _openFolder(manager.lastFolder ?? dest),
                 icon: const Icon(Icons.folder_open),
@@ -574,11 +678,14 @@ class _DownloadBar extends StatelessWidget {
                 const Icon(Icons.save_alt, size: 18),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Saving to ${prettyPath(dest)}',
-                      overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+                  child: Text(
+                      askEachTime
+                          ? 'Asks where to save each time'
+                          : 'Saving to ${prettyPath(dest)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium),
                 ),
-                TextButton(
-                    onPressed: manager.busy ? null : onChangeDest, child: const Text('Change')),
+                TextButton(onPressed: onChangeDest, child: const Text('Change')),
               ]),
             ]),
           ),
@@ -645,3 +752,7 @@ class DownloadsPanel extends StatelessWidget {
     );
   }
 }
+
+/// The system folder chooser.
+Future<String?> pickFolderWithDialog(String title, String? initial) =>
+    FilePicker.getDirectoryPath(dialogTitle: title, initialDirectory: initial);

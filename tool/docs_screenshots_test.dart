@@ -18,7 +18,7 @@ class FakePaths extends PathProviderPlatform {
   @override
   Future<String?> getApplicationSupportPath() async => dir;
   @override
-  Future<String?> getDownloadsPath() async => dir;
+  Future<String?> getDownloadsPath() async => '${Platform.environment['HOME']}/Downloads';
 }
 
 Future<void> fonts() async {
@@ -57,6 +57,14 @@ void main() {
     });
     await settle(tester);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('../docs/images/done.png'));
+
+    // Right after the first sign-in: "Where should downloads go?"
+    final fresh = Settings.at(File('${tmp.path}/fresh.json'));
+    await tester.runAsync(() async => tester.pumpWidget(app(
+        BrowserScreen(key: UniqueKey(), service: DriveService(fakeDrive()), settings: fresh, onSignOut: () {}))));
+    await settle(tester);
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('../docs/images/download-location.png'));
 
     tester.view.physicalSize = const Size(1600, 2200);
     await tester.runAsync(() async => tester.pumpWidget(app(

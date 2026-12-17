@@ -160,19 +160,31 @@ class AuthStore {
   }
 
   /// Opens the system browser for Google sign-in, listening on a loopback port.
-  Future<AutoRefreshingAuthClient> signIn(ClientId clientId) async {
+  /// [onUrl] gets the sign-in link, so it can be opened again or copied.
+  Future<AutoRefreshingAuthClient> signIn(ClientId clientId,
+      {void Function(String url)? onUrl}) async {
     final client = await clientViaUserConsent(
       clientId,
       scopes,
       (url) async {
-        final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-        if (!ok) throw StateError('Could not open the browser for sign-in.');
+        onUrl?.call(url);
+        // If no browser opens, the link can still be copied from the app.
+        await openSignInLink(url);
       },
       customPostAuthPage: _doneHtml,
     );
     await _save(client.credentials);
     _persist(client);
     return client;
+  }
+
+  /// Opens a sign-in link in the default browser. False if none opened.
+  static Future<bool> openSignInLink(String url) async {
+    try {
+      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> signOut() async {

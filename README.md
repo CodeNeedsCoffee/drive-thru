@@ -18,9 +18,14 @@ click **Download**.
 - **Google Docs, Sheets, Slides and Drawings** are saved as Word (.docx),
   Excel (.xlsx), PowerPoint (.pptx) and .png files. Forms, Sites and similar
   can't be downloaded, and the app says so.
-- **Safe saving:** files go to `~/Downloads/Google Drive` (or a folder you
-  choose), nothing is ever overwritten, and **Open folder** shows the files
-  when it is done.
+- **Safe saving:** after the first sign-in it asks whether to save to the
+  same folder every time (starting at `~/Downloads/Google Drive`) or to ask
+  on every download. Nothing is ever overwritten, and **Open folder** shows
+  the files when it is done.
+- **Several at once:** three files download at the same time, and new
+  downloads can start while others are still going.
+- **Sign-in link:** if the browser doesn't open, the sign-in link can be
+  copied from the app.
 
 ## Getting started
 
