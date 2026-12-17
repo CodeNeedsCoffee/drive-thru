@@ -38,6 +38,11 @@ for key in $keys; do
     fi
     value=$(op read "$value") || { echo "1Password could not read $key." >&2; exit 1; }
   fi
+  if [[ $key == GDRIVE_CLIENT_ID && -n $value && $value != *.apps.googleusercontent.com ]]; then
+    echo "GDRIVE_CLIENT_ID doesn't look like a Google client ID: it should end in" >&2
+    echo ".apps.googleusercontent.com. Copy the whole Client ID from Google Cloud." >&2
+    exit 1
+  fi
   if [[ -n $value ]]; then
     found=$((found + 1))
     printf '%s=%s\n' "$key" "$value" >> "$tmp"

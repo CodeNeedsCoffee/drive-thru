@@ -62,8 +62,17 @@ For a family, stay in **Testing**. The trade-offs:
 | **In production, unverified** | Any Google account, 100 in total | The same warning page; no weekly sign-in |
 | **Verified by Google** | Anyone | No warning; needs Google's review and a yearly paid security assessment, because the app reads the whole Drive |
 
-The app's sign-in screen already tells people what to do on the warning
-page. If you ever get the app verified, build with
+The app works the same in all three; only Google's side changes. The app's
+sign-in screen already tells people what to do on the warning page, and when
+Testing's 7-day limit runs out it sends them back to **Sign in with Google**
+with a short note.
+
+To move from Testing to production, Google wants the **Branding** page
+complete before the **Publish app** button (on the Audience page) turns on:
+an application home page and a privacy policy link, on a domain listed under
+**Authorized domains**. A GitHub Pages site you own works for both. Don't
+upload a logo unless you plan to get verified: a logo makes Google require
+verification before publishing. If you ever get the app verified, build with
 `--dart-define=GDRIVE_VERIFIED=true` to hide that tip.
 
 ## 2. Put the client in `.env`
