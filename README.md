@@ -23,6 +23,8 @@ click **Download**.
   same folder every time (starting at `~/Downloads/Google Drive`) or to ask
   on every download. Nothing is ever overwritten, and **Open folder** shows
   the files when it is done.
+- **Several accounts:** stay signed in to more than one Google account and
+  switch between them from the account menu.
 - **Several at once:** three files download at the same time, and new
   downloads can start while others are still going.
 - **Sign-in link:** if the browser doesn't open, the sign-in link can be

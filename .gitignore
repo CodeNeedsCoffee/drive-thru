@@ -48,6 +48,7 @@ app.*.map.json
 oauth_client.json
 client_secret*.json
 credentials.json
+accounts.json
 oauth.json
 .env
 !.env.example

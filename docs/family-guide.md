@@ -88,7 +88,19 @@ A few things to know:
 | **"This copy of the app is not set up correctly"** | Ask the person who gave you Drive-Thru for a new copy. |
 | A document says **"Too large for Google to export"** | Open it on the Google Drive website and use **File > Download** there. |
 
+## More than one Google account
+
+Drive-Thru can stay signed in to several Google accounts, for example yours
+and a work or family account.
+
+- **Add one:** click the round account icon at the top right, then **Add
+  another account**, and sign in the same way as the first time. Google
+  shows a list of accounts; pick the new one (or **Use another account**).
+- **Switch:** click the account icon and pick the other account's email.
+  Downloads that are still going keep going.
+
 ## Signing out
 
-Click the round account icon at the top right and choose **Sign out**. Your
-downloaded files stay where they are.
+Click the round account icon at the top right and choose **Sign out of**
+your email. Only that account is signed out; if another account is signed
+in, Drive-Thru switches to it. Your downloaded files stay where they are.

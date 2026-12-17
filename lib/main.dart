@@ -46,12 +46,20 @@ class _RootState extends State<Root> {
   AuthStore? _store;
   Settings? _settings;
   ClientId? _clientId;
-  AutoRefreshingAuthClient? _client;
   bool _loading = true;
   bool _signingIn = false;
   String? _error;
   int _attempt = 0;
   String? _authUrl; // the Google sign-in link while waiting on the browser
+
+  /// Downloads from every account share one list, so they keep going when
+  /// you switch accounts.
+  final _downloads = DownloadManager();
+  final Map<String, AutoRefreshingAuthClient> _clients = {};
+  final Map<String, DriveService> _services = {};
+  List<String> _accounts = [];
+  String? _active;
+  bool _addingAccount = false; // sign-in screen opened from the account menu
 
   @override
   void initState() {
@@ -59,22 +67,79 @@ class _RootState extends State<Root> {
     _init();
   }
 
+  @override
+  void dispose() {
+    _downloads.dispose();
+    for (final c in _clients.values) {
+      c.close();
+    }
+    super.dispose();
+  }
+
   Future<void> _init() async {
     try {
       final store = await AuthStore.open();
       final settings = await Settings.open();
       final id = await store.loadClientId();
-      final client = id == null ? null : await store.restore(id);
-      setState(() {
-        _store = store;
-        _settings = settings;
-        _clientId = id;
-        _client = client;
-      });
+      _store = store;
+      _settings = settings;
+      _clientId = id;
+      if (id != null) {
+        // Open the active account; if Google turned it away, try the next.
+        var active = await store.activeEmail();
+        var dropped = false;
+        while (active != null && !await _open(active)) {
+          dropped = true;
+          active = await store.activeEmail();
+        }
+        if (dropped && active == null) {
+          _error = 'Please sign in again. Google asks for this from time to time.';
+        }
+      }
+      await _refreshAccounts();
     } catch (e) {
-      setState(() => _error = '$e');
+      _error = '$e';
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  /// Makes sure [email] has a working connection. False if Google refused it
+  /// (the account is then removed).
+  Future<bool> _open(String email) async {
+    if (_services.containsKey(email)) return true;
+    final client = await _store!.restore(_clientId!, email: email);
+    if (client == null) return false;
+    _clients[email] = client;
+    _services[email] = DriveService(client);
+    return true;
+  }
+
+  Future<void> _refreshAccounts() async {
+    final accounts = await _store!.accountEmails();
+    final active = await _store!.activeEmail();
+    if (mounted) {
+      setState(() {
+        _accounts = accounts;
+        _active = active;
+      });
+    }
+  }
+
+  Future<void> _switchTo(String email) async {
+    if (email == _active) return;
+    if (!await _open(email)) {
+      await _refreshAccounts();
+      _showMessage('Google asked $email to sign in again. Use "Add another account".');
+      return;
+    }
+    await _store!.setActive(email);
+    await _refreshAccounts();
+  }
+
+  void _showMessage(String text) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
   }
 
@@ -85,6 +150,7 @@ class _RootState extends State<Root> {
       _clientId = id;
       _error = null;
     });
+    await _refreshAccounts();
   }
 
   Future<void> _signIn() async {
@@ -95,18 +161,25 @@ class _RootState extends State<Root> {
       _authUrl = null;
     });
     try {
-      final client = await _store!.signIn(_clientId!, onUrl: (url) {
+      final (client, email) = await _store!.signIn(_clientId!, onUrl: (url) {
         if (attempt == _attempt && mounted) setState(() => _authUrl = url);
       });
       if (attempt != _attempt) {
         client.close(); // the user pressed Cancel and maybe tried again
         return;
       }
-      setState(() => _client = client);
+      // Signing in to an account that is already here replaces its connection.
+      final old = _services[email];
+      if (old != null) _downloads.cancelFor(old);
+      _clients.remove(email)?.close();
+      _clients[email] = client;
+      _services[email] = DriveService(client);
+      _addingAccount = false;
+      await _refreshAccounts();
     } catch (e) {
       if (attempt == _attempt) setState(() => _error = _describeSignInError(e));
     } finally {
-      if (attempt == _attempt) setState(() => _signingIn = false);
+      if (attempt == _attempt && mounted) setState(() => _signingIn = false);
     }
   }
 
@@ -114,6 +187,13 @@ class _RootState extends State<Root> {
         _attempt++;
         _signingIn = false;
         _authUrl = null;
+      });
+
+  /// Leaves the sign-in screen opened by "Add another account".
+  void _backToDrive() => setState(() {
+        _cancelSignIn();
+        _addingAccount = false;
+        _error = null;
       });
 
   /// Opens the same sign-in link again (the app is still waiting for it).
@@ -143,13 +223,37 @@ class _RootState extends State<Root> {
     return 'Something went wrong while signing in. Please try again.\n($s)';
   }
 
-  Future<void> _signOut({bool expired = false}) async {
-    await _store!.signOut();
-    _client?.close();
-    setState(() {
-      _client = null;
-      _error = expired ? 'Please sign in again. Google asks for this from time to time.' : null;
-    });
+  /// Signs one account out. Its downloads stop; another account takes over.
+  Future<void> _signOut(String email, {bool expired = false}) async {
+    final service = _services.remove(email);
+    if (service != null) _downloads.cancelFor(service);
+    _clients.remove(email)?.close();
+    await _store!.signOut(email);
+    var next = await _store!.activeEmail();
+    while (next != null && !await _open(next)) {
+      next = await _store!.activeEmail();
+    }
+    await _refreshAccounts();
+    if (expired) {
+      final text = 'Please sign in again${email.isEmpty ? '' : ' as $email'}. '
+          'Google asks for this from time to time.';
+      if (next == null) {
+        setState(() => _error = text);
+      } else {
+        _showMessage(text);
+      }
+    }
+  }
+
+  /// An account carried over from an older version learns its email.
+  Future<void> _emailKnown(String oldEmail, String email) async {
+    if (oldEmail == email || email.isEmpty) return;
+    await _store!.rememberEmail(oldEmail, email);
+    final client = _clients.remove(oldEmail);
+    final service = _services.remove(oldEmail);
+    if (client != null) _clients[email] = client;
+    if (service != null) _services[email] = service;
+    await _refreshAccounts();
   }
 
   @override
@@ -160,15 +264,6 @@ class _RootState extends State<Root> {
     if (_store == null || _settings == null) {
       return Scaffold(body: Center(child: Text(_error ?? 'Could not start.')));
     }
-    if (_client != null) {
-      return BrowserScreen(
-        key: ValueKey(_client),
-        service: DriveService(_client!),
-        settings: _settings!,
-        onSignOut: _signOut,
-        onSignInExpired: () => _signOut(expired: true),
-      );
-    }
     if (_clientId == null) {
       // Only a build without a built-in client gets here.
       return SetupWizard(
@@ -177,6 +272,26 @@ class _RootState extends State<Root> {
           _clientId = id;
           _error = null;
         }),
+      );
+    }
+    final active = _active;
+    final service = active == null ? null : _services[active];
+    if (service != null && !_addingAccount) {
+      return BrowserScreen(
+        key: ValueKey(service),
+        service: service,
+        settings: _settings!,
+        downloads: _downloads,
+        accounts: _accounts,
+        activeEmail: active,
+        onSwitchAccount: _switchTo,
+        onAddAccount: () => setState(() {
+          _addingAccount = true;
+          _error = null;
+        }),
+        onSignOut: () => _signOut(active!),
+        onSignInExpired: () => _signOut(active!, expired: true),
+        onEmailKnown: (email) => _emailKnown(active!, email),
       );
     }
     return _signInScreen(context);
@@ -197,8 +312,12 @@ class _RootState extends State<Root> {
                 const SizedBox(height: 16),
                 Text('Drive-Thru', style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 8),
-                Text('Save your Google Drive files to this computer.',
-                    textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+                Text(
+                    _addingAccount
+                        ? 'Sign in with another Google account.'
+                        : 'Save your Google Drive files to this computer.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium),
                 const SizedBox(height: 32),
                 if (!_signingIn) ...[
                   SizedBox(
@@ -259,6 +378,14 @@ class _RootState extends State<Root> {
                   Text(_error!,
                       textAlign: TextAlign.center,
                       style: TextStyle(color: theme.colorScheme.error)),
+                ],
+                if (_addingAccount && _active != null) ...[
+                  const SizedBox(height: 16),
+                  TextButton.icon(
+                    onPressed: _backToDrive,
+                    icon: const Icon(Icons.arrow_back),
+                    label: Text('Back to ${_active!.isEmpty ? 'my Drive' : _active}'),
+                  ),
                 ],
                 if (_store!.hasSavedClient) ...[
                   const SizedBox(height: 24),
@@ -323,9 +450,27 @@ class BrowserScreen extends StatefulWidget {
     required this.onSignOut,
     this.onSignInExpired,
     this.pickFolder = pickFolderWithDialog,
+    this.downloads,
+    this.accounts = const [],
+    this.activeEmail,
+    this.onSwitchAccount,
+    this.onAddAccount,
+    this.onEmailKnown,
   });
 
   final DriveService service;
+
+  /// The shared download list; the screen makes its own if none is given.
+  final DownloadManager? downloads;
+
+  /// Every signed-in account, and the one shown.
+  final List<String> accounts;
+  final String? activeEmail;
+  final void Function(String email)? onSwitchAccount;
+  final VoidCallback? onAddAccount;
+
+  /// Tells the app this account's email, when it didn't know it yet.
+  final void Function(String email)? onEmailKnown;
   /// Shows the system folder chooser; replaced in tests.
   final FolderPicker pickFolder;
   final Settings settings;
@@ -339,7 +484,7 @@ class BrowserScreen extends StatefulWidget {
 }
 
 class _BrowserScreenState extends State<BrowserScreen> {
-  late final DownloadManager _downloads = DownloadManager(widget.service);
+  late final DownloadManager _downloads = widget.downloads ?? DownloadManager();
   List<Location> _path = [const FolderLocation('root', 'My Drive')];
   List<drive.File> _files = [];
   bool _loading = false;
@@ -351,8 +496,14 @@ class _BrowserScreenState extends State<BrowserScreen> {
   @override
   void initState() {
     super.initState();
-    widget.service.userEmail().then((e) => mounted ? setState(() => _email = e) : null,
-        onError: (_) {});
+    _email = widget.activeEmail ?? '';
+    if (_email.isEmpty) {
+      widget.service.userEmail().then((e) {
+        if (!mounted) return;
+        setState(() => _email = e);
+        widget.onEmailKnown?.call(e);
+      }, onError: (_) {});
+    }
     _refreshDest();
     _load();
     if (!widget.settings.hasDownloadChoice) {
@@ -373,7 +524,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   @override
   void dispose() {
-    _downloads.dispose();
+    if (widget.downloads == null) _downloads.dispose(); // only if it's ours
     super.dispose();
   }
 
@@ -432,7 +583,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final folder = await _folderFor(items);
     if (folder == null || !mounted) return;
     try {
-      await _downloads.enqueue(items, folder);
+      await _downloads.enqueue(widget.service, items, folder);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -461,18 +612,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         ),
         actions: [
           IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh)),
-          PopupMenuButton<String>(
-            tooltip: 'Account',
-            icon: const Icon(Icons.account_circle),
-            itemBuilder: (context) => [
-              if (_email.isNotEmpty)
-                PopupMenuItem(enabled: false, child: Text('Signed in as $_email')),
-              const PopupMenuItem(value: 'out', child: Text('Sign out')),
-            ],
-            onSelected: (v) {
-              if (v == 'out') widget.onSignOut();
-            },
-          ),
+          _accountMenu(),
           const SizedBox(width: 8),
         ],
       ),
@@ -522,6 +662,53 @@ class _BrowserScreenState extends State<BrowserScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Top right: who is signed in, switch account, add one, sign out.
+  Widget _accountMenu() {
+    final others = widget.accounts.where((a) => a != _email && a.isNotEmpty).toList();
+    return PopupMenuButton<String>(
+      tooltip: _email.isEmpty ? 'Account' : 'Account: $_email',
+      icon: const Icon(Icons.account_circle),
+      itemBuilder: (context) => [
+        if (_email.isNotEmpty)
+          PopupMenuItem(
+            enabled: false,
+            child: ListTile(
+              leading: const Icon(Icons.check),
+              title: Text(_email),
+              subtitle: const Text('Showing this account'),
+            ),
+          ),
+        for (final a in others)
+          PopupMenuItem(
+            value: 'switch:$a',
+            child: ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: Text(a),
+              subtitle: const Text('Switch to this account'),
+            ),
+          ),
+        const PopupMenuDivider(),
+        if (widget.onAddAccount != null)
+          const PopupMenuItem(
+            value: 'add',
+            child: ListTile(leading: Icon(Icons.person_add), title: Text('Add another account')),
+          ),
+        PopupMenuItem(
+          value: 'out',
+          child: ListTile(
+            leading: const Icon(Icons.logout),
+            title: Text(_email.isEmpty ? 'Sign out' : 'Sign out of $_email'),
+          ),
+        ),
+      ],
+      onSelected: (v) {
+        if (v == 'out') widget.onSignOut();
+        if (v == 'add') widget.onAddAccount?.call();
+        if (v.startsWith('switch:')) widget.onSwitchAccount?.call(v.substring(7));
+      },
     );
   }
 

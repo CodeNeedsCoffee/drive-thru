@@ -7,8 +7,10 @@ import 'drive_service.dart';
 enum TaskState { queued, running, done, failed, cancelled, skipped }
 
 class DownloadTask {
-  DownloadTask(this.file, this.rel, this.destDir);
+  DownloadTask(this.service, this.file, this.rel, this.destDir);
 
+  /// The account this file is downloaded with.
+  final DriveService service;
   final drive.File file;
   final String rel;
   final String destDir;
@@ -24,11 +26,11 @@ class DownloadTask {
 }
 
 /// The download queue the UI listens to. Up to [parallel] files download at
-/// once, and new downloads can be added while others are still going.
+/// once, and new downloads can be added while others are still going, from
+/// any signed-in account.
 class DownloadManager extends ChangeNotifier {
-  DownloadManager(this.service, {this.parallel = 3});
+  DownloadManager({this.parallel = 3});
 
-  final DriveService service;
   final int parallel;
   final List<DownloadTask> tasks = [];
   String? scanning; // folder being listed while expanding a selection
@@ -54,7 +56,7 @@ class DownloadManager extends ChangeNotifier {
     return (finishedCount + partial) / tasks.length;
   }
 
-  Future<void> enqueue(List<drive.File> selection, String destDir) async {
+  Future<void> enqueue(DriveService service, List<drive.File> selection, String destDir) async {
     if (!busy) tasks.clear(); // a new batch starts with a clean list
     lastFolder = destDir;
     _scans++;
@@ -66,7 +68,7 @@ class DownloadManager extends ChangeNotifier {
         _notify();
       });
       for (final (f, rel) in files) {
-        final t = DownloadTask(f, rel, destDir);
+        final t = DownloadTask(service, f, rel, destDir);
         if (isUnsupportedNative(f)) {
           t.state = TaskState.skipped;
           t.message = 'This Google file type cannot be downloaded';
@@ -84,6 +86,15 @@ class DownloadManager extends ChangeNotifier {
   /// Stops everything: queued files are dropped, running ones are cut short.
   void cancelAll() {
     for (final t in tasks) {
+      if (t.state == TaskState.queued) t.state = TaskState.cancelled;
+      if (t.state == TaskState.running) t.cancelRequested = true;
+    }
+    _notify();
+  }
+
+  /// Stops the files of one account (when it signs out).
+  void cancelFor(DriveService service) {
+    for (final t in tasks.where((t) => t.service == service)) {
       if (t.state == TaskState.queued) t.state = TaskState.cancelled;
       if (t.state == TaskState.running) t.cancelRequested = true;
     }
@@ -126,7 +137,7 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _download(DownloadTask t) async {
     var lastNotify = DateTime.now();
     try {
-      t.message = await service.download(
+      t.message = await t.service.download(
         t.file,
         t.destDir,
         t.rel,

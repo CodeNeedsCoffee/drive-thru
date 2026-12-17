@@ -69,7 +69,7 @@ sequenceDiagram
     App->>Google: Swap code + client for tokens
     Google-->>App: Access token (1 hour) + refresh token
     App->>Browser: Show "Signed in, you can close this tab"
-    App->>App: Save tokens to credentials.json
+    App->>App: Save tokens to accounts.json
 ```
 
 While it waits, **Open the browser again** reopens the same link (the
@@ -82,11 +82,23 @@ Google sends the browser back to `127.0.0.1`.
   share or delete anything.
 - The access token expires after an hour. The app quietly swaps the
   refresh token for a new one whenever it needs to, and saves it again.
-- On the next launch, the app loads `credentials.json` and goes straight
-  to the Drive screen. If the saved sign-in is no longer valid (signed out,
-  revoked, or Google's 7-day limit for Testing projects), the app shows the
-  sign-in button again.
-- **Sign out** deletes `credentials.json`. To also remove the app's access
+- **Several accounts** can be signed in. Each one's tokens are saved in
+  `accounts.json` with the account's email, plus which one is showing. The
+  sign-in link asks Google for its account chooser
+  (`prompt=select_account consent`), so **Add another account** can pick a
+  different account, and the consent page makes Google hand out a refresh
+  token every time. Signing in to an account that's already there just
+  refreshes it.
+- On the next launch, the app opens the account that was showing and goes
+  straight to the Drive screen. If Google no longer accepts it (signed out,
+  revoked, or the 7-day limit for Testing projects), that account is removed
+  and the next one opens; with none left, the sign-in button shows again.
+- Downloads from all accounts share one list, and each download remembers
+  its account, so switching accounts doesn't stop anything.
+- **Sign out** removes that one account from `accounts.json` and stops its
+  downloads. Versions before multiple accounts kept a single sign-in in
+  `credentials.json`; it's moved into `accounts.json` automatically. To
+  also remove the app's access
   on Google's side, visit
   [Third-party connections](https://myaccount.google.com/connections) in the
   Google account.
@@ -99,7 +111,7 @@ The sign-in code uses
 
 | What | Where | Notes |
 |---|---|---|
-| Sign-in tokens | `credentials.json` in the app folder | Readable only by your user (file mode `600`). Deleted by **Sign out**. |
+| Sign-in tokens | `accounts.json` in the app folder | One entry per signed-in account. Readable only by your user (file mode `600`). **Sign out** removes that account. |
 | Pasted client (setup-screen builds only) | `oauth_client.json` in the app folder | Not used when a client is built in. |
 | Download folder choice | `settings.json` in the app folder | "Same location" or "Prompt me", the folder, and the last folder picked. |
 | Downloaded files | `~/Downloads/Google Drive` (or your choice) | Ordinary files; the app never deletes them. |

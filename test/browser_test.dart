@@ -188,4 +188,41 @@ void main() {
     expect(copied, 'https://accounts.google.com/o/oauth2/auth?x=1');
     expect(find.textContaining('Sign-in link copied'), findsOneWidget);
   });
+
+  testWidgets('the account menu switches, adds and signs out', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('acct');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final settings = Settings.at(File('${tmp.path}/settings.json'));
+    await tester.runAsync(() => settings.setDownloadFolder(tmp.path));
+    final events = <String>[];
+    tester.view.physicalSize = const Size(1000, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(MaterialApp(
+        home: BrowserScreen(
+          service: DriveService(fakeDrive()),
+          settings: settings,
+          accounts: const ['mom@x.com', 'dad@x.com'],
+          activeEmail: 'mom@x.com',
+          onSwitchAccount: (e) => events.add('switch $e'),
+          onAddAccount: () => events.add('add'),
+          onSignOut: () => events.add('out'),
+        ),
+      ));
+    });
+    await settle(tester);
+
+    Future<void> choose(String text) async {
+      await tester.tap(find.byTooltip('Account: mom@x.com'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('dad@x.com');
+    await choose('Add another account');
+    await choose('Sign out of mom@x.com');
+    expect(events, ['switch dad@x.com', 'add', 'out']);
+  });
 }

@@ -25,8 +25,9 @@ void main() {
       inFlight--;
       return http.Response('DATA', 200, headers: {'content-type': 'application/pdf'});
     });
-    final m = DownloadManager(DriveService(client));
-    await m.enqueue([for (var i = 0; i < 7; i++) pdf('id$i', 'file$i.pdf')], tmp.path);
+    final service = DriveService(client);
+    final m = DownloadManager();
+    await m.enqueue(service, [for (var i = 0; i < 7; i++) pdf('id$i', 'file$i.pdf')], tmp.path);
     while (m.busy) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
@@ -41,11 +42,12 @@ void main() {
       if (req.url.path.contains('slow')) await gate.future;
       return http.Response('DATA', 200, headers: {'content-type': 'application/pdf'});
     });
-    final m = DownloadManager(DriveService(client));
+    final service = DriveService(client);
+    final m = DownloadManager();
     final a = Directory('${tmp.path}/a')..createSync();
     final b = Directory('${tmp.path}/b')..createSync();
-    await m.enqueue([pdf('slow', 'big.pdf')], a.path);
-    await m.enqueue([pdf('fast', 'small.pdf')], b.path);
+    await m.enqueue(service, [pdf('slow', 'big.pdf')], a.path);
+    await m.enqueue(service, [pdf('fast', 'small.pdf')], b.path);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(File('${b.path}/small.pdf').existsSync(), isTrue, reason: 'not stuck behind big.pdf');
     expect(m.busy, isTrue);
@@ -63,8 +65,9 @@ void main() {
       return http.Response(req.url.path.split('/').last, 200,
           headers: {'content-type': 'application/pdf'});
     });
-    final m = DownloadManager(DriveService(client));
-    await m.enqueue([pdf('one', 'same.pdf'), pdf('two', 'same.pdf')], tmp.path);
+    final service = DriveService(client);
+    final m = DownloadManager();
+    await m.enqueue(service, [pdf('one', 'same.pdf'), pdf('two', 'same.pdf')], tmp.path);
     while (m.busy) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
@@ -78,8 +81,9 @@ void main() {
       await gate.future;
       return http.Response('DATA', 200, headers: {'content-type': 'application/pdf'});
     });
-    final m = DownloadManager(DriveService(client));
-    await m.enqueue([for (var i = 0; i < 5; i++) pdf('id$i', 'f$i.pdf')], tmp.path);
+    final service = DriveService(client);
+    final m = DownloadManager();
+    await m.enqueue(service, [for (var i = 0; i < 5; i++) pdf('id$i', 'f$i.pdf')], tmp.path);
     m.cancelAll();
     gate.complete();
     while (m.busy) {
