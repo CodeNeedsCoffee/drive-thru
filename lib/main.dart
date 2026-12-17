@@ -1,0 +1,647 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:googleapis_auth/auth_io.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'auth.dart';
+import 'downloads.dart';
+import 'drive_service.dart';
+import 'settings.dart';
+import 'setup_wizard.dart';
+
+/// Set GDRIVE_VERIFIED=true once Google has verified the app, to hide the
+/// "Google hasn't verified this app" tip on the sign-in screen.
+const _verified = bool.fromEnvironment('GDRIVE_VERIFIED');
+
+void main() => runApp(const App());
+
+class App extends StatelessWidget {
+  const App({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Drive-Thru',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
+      darkTheme: ThemeData(
+          colorSchemeSeed: Colors.blue, brightness: Brightness.dark, useMaterial3: true),
+      home: const Root(),
+    );
+  }
+}
+
+/// Decides which screen to show: setup, sign-in, or the Drive browser.
+class Root extends StatefulWidget {
+  const Root({super.key});
+
+  @override
+  State<Root> createState() => _RootState();
+}
+
+class _RootState extends State<Root> {
+  AuthStore? _store;
+  Settings? _settings;
+  ClientId? _clientId;
+  AutoRefreshingAuthClient? _client;
+  bool _loading = true;
+  bool _signingIn = false;
+  String? _error;
+  int _attempt = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    try {
+      final store = await AuthStore.open();
+      final settings = await Settings.open();
+      final id = await store.loadClientId();
+      final client = id == null ? null : await store.restore(id);
+      setState(() {
+        _store = store;
+        _settings = settings;
+        _clientId = id;
+        _client = client;
+      });
+    } catch (e) {
+      setState(() => _error = '$e');
+    } finally {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _changeClient() async {
+    await _store!.forgetClient();
+    final id = await _store!.loadClientId();
+    setState(() {
+      _clientId = id;
+      _error = null;
+    });
+  }
+
+  Future<void> _signIn() async {
+    final attempt = ++_attempt;
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      final client = await _store!.signIn(_clientId!);
+      if (attempt != _attempt) {
+        client.close(); // the user pressed Cancel and maybe tried again
+        return;
+      }
+      setState(() => _client = client);
+    } catch (e) {
+      if (attempt == _attempt) setState(() => _error = _describeSignInError(e));
+    } finally {
+      if (attempt == _attempt) setState(() => _signingIn = false);
+    }
+  }
+
+  void _cancelSignIn() => setState(() {
+        _attempt++;
+        _signingIn = false;
+      });
+
+  static String _describeSignInError(Object e) {
+    final s = '$e';
+    if (s.contains('access_denied')) {
+      return 'Sign-in was not finished. Click "Sign in with Google" to try again, '
+          'and click Allow (or Continue) on every Google page.';
+    }
+    if (s.contains('invalid_client')) {
+      return 'This copy of the app is not set up correctly. Please ask whoever gave it '
+          'to you for a new copy.';
+    }
+    if (s.contains('SocketException') || s.contains('Failed host lookup')) {
+      return 'Could not reach Google. Check your internet connection and try again.';
+    }
+    return 'Something went wrong while signing in. Please try again.\n($s)';
+  }
+
+  Future<void> _signOut({bool expired = false}) async {
+    await _store!.signOut();
+    _client?.close();
+    setState(() {
+      _client = null;
+      _error = expired ? 'Please sign in again. Google asks for this from time to time.' : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_store == null || _settings == null) {
+      return Scaffold(body: Center(child: Text(_error ?? 'Could not start.')));
+    }
+    if (_client != null) {
+      return BrowserScreen(
+        key: ValueKey(_client),
+        service: DriveService(_client!),
+        settings: _settings!,
+        onSignOut: _signOut,
+        onSignInExpired: () => _signOut(expired: true),
+      );
+    }
+    if (_clientId == null) {
+      // Only a build without a built-in client gets here.
+      return SetupWizard(
+        store: _store!,
+        onDone: (id) => setState(() {
+          _clientId = id;
+          _error = null;
+        }),
+      );
+    }
+    return _signInScreen(context);
+  }
+
+  Widget _signInScreen(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_download_rounded, size: 88, color: theme.colorScheme.primary),
+                const SizedBox(height: 16),
+                Text('Drive-Thru', style: theme.textTheme.headlineMedium),
+                const SizedBox(height: 8),
+                Text('Save your Google Drive files to this computer.',
+                    textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 32),
+                if (!_signingIn) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: FilledButton.icon(
+                      onPressed: _signIn,
+                      icon: const Icon(Icons.login),
+                      label: const Text('Sign in with Google', style: TextStyle(fontSize: 18)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Your web browser will open. Choose your Google account and click Allow. '
+                    'Then come back to this window.',
+                    textAlign: TextAlign.center,
+                  ),
+                ] else ...[
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  Text('Finish signing in in your web browser…',
+                      style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  const Text('When it says "Signed in", come back here.',
+                      textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+                    OutlinedButton(onPressed: _signIn, child: const Text('Open the browser again')),
+                    TextButton(onPressed: _cancelSignIn, child: const Text('Cancel')),
+                  ]),
+                ],
+                if (!_verified) ...[
+                  const SizedBox(height: 24),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Icon(Icons.info_outline, color: theme.colorScheme.primary),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Text(
+                            'If Google says "Google hasn\'t verified this app", that is expected '
+                            'for this app. Click "Continue" (or "Advanced", then "Go to '
+                            'Drive-Thru") to carry on.',
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  const SizedBox(height: 16),
+                  Text(_error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: theme.colorScheme.error)),
+                ],
+                if (_store!.hasSavedClient) ...[
+                  const SizedBox(height: 24),
+                  TextButton(
+                      onPressed: _changeClient, child: const Text('Set up a different client')),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class BrowserScreen extends StatefulWidget {
+  const BrowserScreen({
+    super.key,
+    required this.service,
+    required this.settings,
+    required this.onSignOut,
+    this.onSignInExpired,
+  });
+
+  final DriveService service;
+  final Settings settings;
+  final VoidCallback onSignOut;
+
+  /// Called when Google no longer accepts the saved sign-in.
+  final VoidCallback? onSignInExpired;
+
+  @override
+  State<BrowserScreen> createState() => _BrowserScreenState();
+}
+
+class _BrowserScreenState extends State<BrowserScreen> {
+  late final DownloadManager _downloads = DownloadManager(widget.service);
+  List<Location> _path = [const FolderLocation('root', 'My Drive')];
+  List<drive.File> _files = [];
+  bool _loading = false;
+  String? _error;
+  String _email = '';
+  String _dest = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.service.userEmail().then((e) => mounted ? setState(() => _email = e) : null,
+        onError: (_) {});
+    widget.settings.downloadFolder().then((d) => mounted ? setState(() => _dest = d) : null);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _downloads.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final files = await widget.service.list(_path.last);
+      if (mounted) setState(() => _files = files);
+    } catch (e) {
+      if (AuthStore.isSignInRejected(e) && widget.onSignInExpired != null) {
+        widget.onSignInExpired!();
+        return;
+      }
+      if (mounted) {
+        setState(() => _error = '$e'.contains('SocketException')
+            ? 'Could not reach Google. Check your internet connection.'
+            : 'Could not open this folder.\n($e)');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _goTo(List<Location> path) {
+    _path = path;
+    _load();
+  }
+
+  Future<void> _changeDest() async {
+    final picked = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Where should downloads be saved?',
+      initialDirectory: _dest,
+    );
+    if (picked == null) return;
+    await widget.settings.setDownloadFolder(picked);
+    setState(() => _dest = picked);
+  }
+
+  Future<void> _downloadItems(List<drive.File> items) async {
+    if (_dest.isEmpty || items.isEmpty) return;
+    try {
+      await _downloads.enqueue(items, _dest);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not start the download. Please try again.\n($e)')));
+      }
+    }
+  }
+
+  List<drive.File> get _downloadable => _files.where((f) => !isUnsupportedNative(f)).toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final inShared = _path.first is SharedWithMe;
+    return Scaffold(
+      appBar: AppBar(
+        title: SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, icon: Icon(Icons.folder), label: Text('My Drive')),
+            ButtonSegment(value: true, icon: Icon(Icons.people), label: Text('Shared with me')),
+          ],
+          selected: {inShared},
+          onSelectionChanged: (s) => _goTo(
+              [s.first ? const SharedWithMe() : const FolderLocation('root', 'My Drive')]),
+        ),
+        actions: [
+          IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh)),
+          PopupMenuButton<String>(
+            tooltip: 'Account',
+            icon: const Icon(Icons.account_circle),
+            itemBuilder: (context) => [
+              if (_email.isNotEmpty)
+                PopupMenuItem(enabled: false, child: Text('Signed in as $_email')),
+              const PopupMenuItem(value: 'out', child: Text('Sign out')),
+            ],
+            onSelected: (v) {
+              if (v == 'out') widget.onSignOut();
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Where we are, with a Back button and "download everything here".
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+            child: Row(children: [
+              IconButton(
+                tooltip: 'Back',
+                onPressed: _path.length > 1 ? () => _goTo(_path.sublist(0, _path.length - 1)) : null,
+                icon: const Icon(Icons.arrow_back),
+              ),
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (var i = 0; i < _path.length; i++) ...[
+                      if (i > 0) const Icon(Icons.chevron_right, size: 18),
+                      TextButton(
+                        onPressed:
+                            i == _path.length - 1 ? null : () => _goTo(_path.sublist(0, i + 1)),
+                        child: Text(_path[i].name, style: const TextStyle(fontSize: 16)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (_downloadable.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: () => _downloadItems(_downloadable),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Download everything here'),
+                ),
+            ]),
+          ),
+          const Divider(height: 1),
+          if (_loading) const LinearProgressIndicator(),
+          Expanded(child: _buildList(theme)),
+          _DownloadBar(
+            manager: _downloads,
+            dest: _dest,
+            onChangeDest: _changeDest,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildList(ThemeData theme) {
+    if (_error != null) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: theme.colorScheme.error)),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: _load, child: const Text('Try again')),
+        ]),
+      );
+    }
+    if (!_loading && _files.isEmpty) {
+      return const Center(child: Text('Nothing here'));
+    }
+    return ListView.separated(
+      itemCount: _files.length,
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
+      itemBuilder: (context, i) {
+        final f = _files[i];
+        final folder = isFolder(f);
+        final unsupported = isUnsupportedNative(f);
+        final detail = folder
+            ? 'Folder · click to open'
+            : unsupported
+                ? 'This kind of Google file cannot be downloaded'
+                : exportFormats.containsKey(f.mimeType)
+                    ? 'Saved as a ${exportFormats[f.mimeType]!.$2.substring(1).toUpperCase()} file'
+                    : formatBytes(int.tryParse(f.size ?? ''));
+        return ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+          leading: Icon(_iconFor(f), size: 32, color: folder ? theme.colorScheme.primary : null),
+          title: Text(f.name ?? '', overflow: TextOverflow.ellipsis),
+          subtitle: Text(detail),
+          onTap: folder ? () => _goTo([..._path, FolderLocation(f.id!, f.name ?? '')]) : null,
+          trailing: unsupported
+              ? null
+              : OutlinedButton.icon(
+                  onPressed: () => _downloadItems([f]),
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text('Download'),
+                ),
+        );
+      },
+    );
+  }
+
+  static IconData _iconFor(drive.File f) {
+    final m = f.mimeType ?? '';
+    if (m == folderMime) return Icons.folder;
+    if (m.endsWith('.document')) return Icons.description;
+    if (m.endsWith('.spreadsheet')) return Icons.table_chart;
+    if (m.endsWith('.presentation')) return Icons.slideshow;
+    if (m.startsWith('image/')) return Icons.image;
+    if (m.startsWith('video/')) return Icons.movie;
+    if (m.startsWith('audio/')) return Icons.audiotrack;
+    if (m == 'application/pdf') return Icons.picture_as_pdf;
+    return Icons.insert_drive_file;
+  }
+}
+
+/// The strip at the bottom: where files go, progress, and "Open folder".
+class _DownloadBar extends StatelessWidget {
+  const _DownloadBar({required this.manager, required this.dest, required this.onChangeDest});
+
+  final DownloadManager manager;
+  final String dest;
+  final VoidCallback onChangeDest;
+
+  Future<void> _openFolder(String path) async {
+    await launchUrl(Uri.file(path));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) {
+        final total = manager.tasks.length;
+        final Widget status;
+        if (manager.scanning != null) {
+          status = const _Status(
+            icon: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            text: 'Getting ready…',
+          );
+        } else if (manager.busy) {
+          final cur = manager.current;
+          status = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _Status(
+              icon: const Icon(Icons.downloading),
+              text: 'Downloading ${manager.finishedCount + 1} of $total'
+                  '${cur != null ? ': ${cur.file.name}' : ''}',
+              action: TextButton(onPressed: manager.cancelAll, child: const Text('Stop')),
+            ),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: total == 0
+                  ? null
+                  : (manager.finishedCount + (cur?.fraction ?? 0)) / total,
+            ),
+          ]);
+        } else if (total > 0) {
+          final failed = manager.failedCount;
+          status = _Status(
+            icon: Icon(failed == 0 ? Icons.check_circle : Icons.warning_amber,
+                color: failed == 0 ? Colors.green : theme.colorScheme.error),
+            text: failed == 0
+                ? 'Done! ${manager.doneCount} file${manager.doneCount == 1 ? '' : 's'} saved.'
+                : '${manager.doneCount} saved, $failed could not be downloaded.',
+            action: Wrap(spacing: 8, children: [
+              if (failed > 0)
+                TextButton(onPressed: manager.retryFailed, child: const Text('Try again')),
+              TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Download details'),
+                    content: SizedBox(
+                        width: 520, height: 420, child: DownloadsPanel(manager: manager)),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                    ],
+                  ),
+                ),
+                child: const Text('Details'),
+              ),
+              FilledButton.icon(
+                onPressed: () => _openFolder(manager.lastFolder ?? dest),
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Open folder'),
+              ),
+            ]),
+          );
+        } else {
+          status = const SizedBox.shrink();
+        }
+        return Material(
+          color: theme.colorScheme.surfaceContainerHigh,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 12, 16, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (total > 0 || manager.busy) ...[status, const SizedBox(height: 8)],
+              Row(children: [
+                const Icon(Icons.save_alt, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Saving to ${prettyPath(dest)}',
+                      overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+                ),
+                TextButton(
+                    onPressed: manager.busy ? null : onChangeDest, child: const Text('Change')),
+              ]),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Status extends StatelessWidget {
+  const _Status({required this.icon, required this.text, this.action});
+
+  final Widget icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(children: [
+      icon,
+      const SizedBox(width: 12),
+      Expanded(
+          child: Text(text,
+              overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall)),
+      ?action,
+    ]);
+  }
+}
+
+/// Per-file list, shown from the "Details" button.
+class DownloadsPanel extends StatelessWidget {
+  const DownloadsPanel({super.key, required this.manager});
+
+  final DownloadManager manager;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: manager,
+      builder: (context, _) => ListView.builder(
+        itemCount: manager.tasks.length,
+        itemBuilder: (context, i) {
+          final t = manager.tasks[i];
+          return ListTile(
+            dense: true,
+            leading: switch (t.state) {
+              TaskState.queued => const Icon(Icons.schedule),
+              TaskState.running => const Icon(Icons.downloading),
+              TaskState.done => const Icon(Icons.check_circle, color: Colors.green),
+              TaskState.failed => Icon(Icons.error, color: theme.colorScheme.error),
+              TaskState.cancelled => const Icon(Icons.cancel),
+              TaskState.skipped => const Icon(Icons.block),
+            },
+            title: Text(t.label, overflow: TextOverflow.ellipsis),
+            subtitle: t.state == TaskState.running
+                ? LinearProgressIndicator(value: t.fraction)
+                : t.message != null
+                    ? Text(t.message!, maxLines: 2, overflow: TextOverflow.ellipsis)
+                    : null,
+          );
+        },
+      ),
+    );
+  }
+}

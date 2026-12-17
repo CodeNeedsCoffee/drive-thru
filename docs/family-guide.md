@@ -1,0 +1,79 @@
+# Drive-Thru: how to use it
+
+Drive-Thru copies files from your Google Drive onto this computer. It can
+look at your Drive, but it can't change or delete anything there.
+
+## The first time: sign in
+
+![The sign-in screen](images/sign-in.png)
+
+1. Open **Drive-Thru**.
+2. Click the big **Sign in with Google** button. Your web browser opens on
+   a Google page.
+3. Pick your Google account (or type your email and password).
+4. Google may show a page that says **"Google hasn't verified this app"**.
+   That is expected: click **Continue**. If you only see **Back to safety**,
+   click **Advanced** first, then **Go to Drive-Thru**.
+5. Google asks whether Drive-Thru may **see and download your Google Drive
+   files**. Click **Continue** or **Allow**.
+6. The browser says **Signed in**. Close that tab and go back to the
+   Drive-Thru window. Your Drive is there.
+
+You stay signed in, so next time Drive-Thru opens straight on your files.
+Google may ask you to sign in again from time to time; just do the same
+steps.
+
+## Downloading
+
+![Your Drive in Drive-Thru](images/drive.png)
+
+- **One file or folder:** click its **Download** button. A folder comes
+  with everything inside it.
+- **Everything you can see:** click **Download everything here** at the top
+  right.
+- **Look inside a folder:** click its name. Use the **←** arrow (or the
+  names at the top) to go back.
+- **Files other people shared with you:** click **Shared with me** at the
+  top left. **My Drive** takes you back.
+
+While it works, the bar at the bottom shows how far along it is, for
+example *Downloading 3 of 12*. Click **Stop** if you change your mind.
+
+## When it's done
+
+![Finished downloading](images/done.png)
+
+The bar says **Done!** and how many files were saved. Click **Open folder**
+to see them.
+
+## Where do my files go?
+
+Into the **Google Drive** folder inside your **Downloads** folder. The bar
+at the bottom always says where (*Saving to ...*). To save somewhere else,
+click **Change** and choose a folder; Drive-Thru remembers it.
+
+A few things to know:
+
+- **Nothing gets overwritten.** If a file with the same name is already
+  there, the new one is saved as `name (1)`, `name (2)` and so on.
+- **Google Docs become Word files**, Sheets become Excel files, and Slides
+  become PowerPoint files, so you can open them without Google.
+- **Some Google things can't be downloaded**, like Google Forms. They say
+  *This kind of Google file cannot be downloaded* and have no Download
+  button.
+
+## If something goes wrong
+
+| Message | What to do |
+|---|---|
+| **"... could not be downloaded"** at the bottom | Click **Try again**. **Details** shows which files and why. |
+| **"Could not reach Google"** | Check that the internet is working, then try again. |
+| **"Sign-in was not finished"** | Click **Sign in with Google** again, and click **Continue** or **Allow** on every Google page. |
+| Google says **"Access blocked"** | Ask the person who gave you Drive-Thru to add your Google account. |
+| **"This copy of the app is not set up correctly"** | Ask the person who gave you Drive-Thru for a new copy. |
+| A document says **"Too large for Google to export"** | Open it on the Google Drive website and use **File > Download** there. |
+
+## Signing out
+
+Click the round account icon at the top right and choose **Sign out**. Your
+downloaded files stay where they are.
