@@ -419,27 +419,51 @@ class SignInLinkButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      OutlinedButton(onPressed: onOpen, child: const Text('Open the browser again')),
-      PopupMenuButton<String>(
-        tooltip: 'More sign-in options',
-        enabled: url != null,
-        icon: const Icon(Icons.arrow_drop_down),
-        itemBuilder: (context) => const [
-          PopupMenuItem(
-            value: 'copy',
-            child: ListTile(
-              leading: Icon(Icons.copy),
-              title: Text('Copy sign-in link'),
-              subtitle: Text('Paste it into a browser on this computer'),
+    final scheme = Theme.of(context).colorScheme;
+    final shape = StadiumBorder(side: BorderSide(color: scheme.outline));
+    // One pill: the main action on the left, the menu arrow on the right.
+    return Material(
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      color: Colors.transparent,
+      child: IntrinsicHeight(
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          InkWell(
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 10, 16, 10),
+              child: Text('Open the browser again',
+                  style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w500)),
             ),
           ),
-        ],
-        onSelected: (v) {
-          if (v == 'copy') _copy(context);
-        },
+          VerticalDivider(width: 1, thickness: 1, color: scheme.outline),
+          PopupMenuButton<String>(
+            tooltip: 'More sign-in options',
+            enabled: url != null,
+            padding: EdgeInsets.zero,
+            position: PopupMenuPosition.under,
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'copy',
+                child: ListTile(
+                  leading: Icon(Icons.copy),
+                  title: Text('Copy sign-in link'),
+                  subtitle: Text('Paste it into a browser on this computer'),
+                ),
+              ),
+            ],
+            onSelected: (v) {
+              if (v == 'copy') _copy(context);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Icon(Icons.arrow_drop_down,
+                  color: url != null ? scheme.primary : scheme.onSurface.withValues(alpha: 0.38)),
+            ),
+          ),
+        ]),
       ),
-    ]);
+    );
   }
 }
 
