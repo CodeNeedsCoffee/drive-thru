@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 const folderMime = 'application/vnd.google-apps.folder';
+const shortcutMime = 'application/vnd.google-apps.shortcut';
 
 /// Google-native files have no bytes of their own; they must be exported.
 /// Maps each native type to the format we export it as, and the extension.
@@ -28,7 +29,7 @@ const exportFormats = <String, (String, String)>{
 
 bool isFolder(drive.File f) => f.mimeType == folderMime;
 
-/// Native types we cannot export at all (forms, sites, shortcuts, maps...).
+/// Native types we cannot export at all (forms, sites, maps...).
 bool isUnsupportedNative(drive.File f) =>
     (f.mimeType ?? '').startsWith('application/vnd.google-apps.') &&
     !isFolder(f) &&
@@ -54,7 +55,21 @@ class DriveService {
 
   final drive.DriveApi api;
 
-  static const _fields = 'nextPageToken, files(id, name, mimeType, size, modifiedTime)';
+  static const _fields = 'nextPageToken, '
+      'files(id, name, mimeType, size, modifiedTime, shortcutDetails(targetId, targetMimeType))';
+
+  /// A shortcut stands in for the file or folder it points to, under the
+  /// shortcut's own name. Everything else is returned as it is.
+  static drive.File resolveShortcut(drive.File f) {
+    final target = f.shortcutDetails;
+    if (f.mimeType != shortcutMime || target?.targetId == null) return f;
+    return drive.File(
+      id: target!.targetId,
+      name: f.name,
+      mimeType: target.targetMimeType,
+      modifiedTime: f.modifiedTime,
+    );
+  }
 
   Future<String> userEmail() async {
     final about = await api.about.get($fields: 'user(emailAddress)');
@@ -78,7 +93,7 @@ class DriveService {
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
       );
-      out.addAll(page.files ?? const []);
+      out.addAll((page.files ?? const []).map(resolveShortcut));
       token = page.nextPageToken;
     } while (token != null);
     return out;
@@ -90,9 +105,11 @@ class DriveService {
     void Function(String folder)? onScan,
   }) async {
     final out = <(drive.File, String)>[];
+    final seen = <String>{}; // shortcuts can loop back to a parent folder
     Future<void> walk(drive.File f, String rel) async {
       final name = safeName(f.name ?? f.id!);
       if (isFolder(f)) {
+        if (!seen.add(f.id!)) return;
         onScan?.call(p.join(rel, name));
         for (final child in await list(FolderLocation(f.id!, name))) {
           await walk(child, p.join(rel, name));

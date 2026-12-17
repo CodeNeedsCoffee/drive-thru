@@ -146,6 +146,10 @@ flowchart TD
 - **Names** are cleaned of characters that files can't contain (`/ \ : * ?
   " < > |`), and an existing file is never overwritten: the new one gets
   ` (1)`, ` (2)`, ... added.
+- **Shortcuts** are listed as the file or folder they point to, under the
+  shortcut's name, so they open and download like the real thing. While
+  walking folders, a folder already visited is skipped, so a shortcut that
+  points back to a parent folder can't loop forever.
 - **Partial files** are written as `name.part` and renamed only when
   complete. If a download fails or is stopped, the `.part` file is deleted.
 - **The queue** (`DownloadManager`, `lib/downloads.dart`) downloads up to

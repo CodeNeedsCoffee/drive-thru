@@ -72,6 +72,7 @@ A few things to know:
   there, the new one is saved as `name (1)`, `name (2)` and so on.
 - **Google Docs become Word files**, Sheets become Excel files, and Slides
   become PowerPoint files, so you can open them without Google.
+- **Shortcuts** download the file or folder they point to.
 - **Some Google things can't be downloaded**, like Google Forms. They say
   *This kind of Google file cannot be downloaded* and have no Download
   button.

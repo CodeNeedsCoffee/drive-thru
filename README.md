@@ -15,6 +15,7 @@ click **Download**.
   **Download** button, and **Download everything here** saves the whole
   folder you are looking at.
 - **Folders come down whole**, subfolders included, in the same structure.
+  Shortcuts download what they point to.
 - **Google Docs, Sheets, Slides and Drawings** are saved as Word (.docx),
   Excel (.xlsx), PowerPoint (.pptx) and .png files. Forms, Sites and similar
   can't be downloaded, and the app says so.
