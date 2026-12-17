@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Drive-Thru: a to-go coffee cup whose sleeve is a download arrow. -->
+  <rect width="512" height="512" rx="112" fill="#6F4E37"/>
+  <!-- cup body (white, right side shaded) -->
+  <path d="M150 150 H362 L336 420 Q334 438 316 438 H196 Q178 438 176 420 Z" fill="#FFFFFF"/>
+  <path d="M300 150 H362 L336 420 Q334 438 316 438 H290 Q304 438 306 420 Z" fill="#EDE3D8"/>
+  <!-- lid: rim and dome with a sip hole -->
+  <rect x="134" y="128" width="244" height="32" rx="16" fill="#F5E6D3"/>
+  <path d="M164 130 Q170 92 206 90 H306 Q342 92 348 130 Z" fill="#F5E6D3"/>
+  <rect x="226" y="100" width="44" height="10" rx="5" fill="#6F4E37"/>
+  <!-- sleeve -->
+  <path d="M160 226 H352 L342 334 H170 Z" fill="#1A73E8"/>
+  <path d="M310 226 H352 L342 334 H302 Z" fill="#1765CC"/>
+  <!-- download arrow -->
+  <path d="M256 244 V306 M226 278 L256 308 L286 278" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

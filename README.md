@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="Drive-Thru logo" width="128"></p>
+
 # Drive-Thru
 
 **Grab your Google Drive files to go.** Drive-Thru is a simple desktop app for

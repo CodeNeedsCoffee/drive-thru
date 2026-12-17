@@ -309,7 +309,7 @@ class _RootState extends State<Root> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.cloud_download_rounded, size: 88, color: theme.colorScheme.primary),
+                Image.asset('assets/app_icon.png', width: 104, height: 104),
                 const SizedBox(height: 16),
                 Text('Drive-Thru', style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 8),
