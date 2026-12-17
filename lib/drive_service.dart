@@ -5,6 +5,8 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'drive_link.dart';
+
 const folderMime = 'application/vnd.google-apps.folder';
 const shortcutMime = 'application/vnd.google-apps.shortcut';
 
@@ -35,6 +37,15 @@ bool isUnsupportedNative(drive.File f) =>
     !isFolder(f) &&
     !exportFormats.containsKey(f.mimeType);
 
+/// One line about a file for people: its size, or what it's saved as.
+String fileDetail(drive.File f) {
+  if (isFolder(f)) return 'Folder';
+  if (isUnsupportedNative(f)) return 'This kind of Google file cannot be downloaded';
+  final export = exportFormats[f.mimeType];
+  if (export != null) return 'Saved as a ${export.$2.substring(1).toUpperCase()} file';
+  return formatBytes(int.tryParse(f.size ?? ''));
+}
+
 /// Where to list from: a folder id, or the special "shared with me" view.
 sealed class Location {
   const Location(this.name);
@@ -51,12 +62,38 @@ class SharedWithMe extends Location {
 }
 
 class DriveService {
-  DriveService(http.Client client) : api = drive.DriveApi(client);
+  DriveService(http.Client client) : this._(_ResourceKeyClient(client));
+  DriveService._(this._keys) : api = drive.DriveApi(_keys);
 
+  final _ResourceKeyClient _keys;
   final drive.DriveApi api;
 
-  static const _fields = 'nextPageToken, '
-      'files(id, name, mimeType, size, modifiedTime, shortcutDetails(targetId, targetMimeType))';
+  static const _fileFields = 'id, name, mimeType, size, modifiedTime, resourceKey, '
+      'shortcutDetails(targetId, targetMimeType, targetResourceKey)';
+  static const _fields = 'nextPageToken, files($_fileFields)';
+
+  /// Remembers the resource key of a file, if it has one.
+  void _learnKey(drive.File f) {
+    final key = f.resourceKey;
+    if (f.id != null && key != null && key.isNotEmpty) _keys.keys[f.id!] = key;
+  }
+
+  /// Looks up the file or folder a pasted link points to. Throws
+  /// [LinkNotFound] if this account can't see it.
+  Future<drive.File> openLink(DriveLink link) async {
+    if (link.resourceKey != null) _keys.keys[link.id] = link.resourceKey!;
+    try {
+      final f = await api.files.get(link.id, $fields: _fileFields, supportsAllDrives: true)
+          as drive.File;
+      _learnKey(f);
+      final resolved = resolveShortcut(f);
+      _learnKey(resolved);
+      return resolved;
+    } on drive.DetailedApiRequestError catch (e) {
+      if (e.status == 404 || e.status == 403) throw const LinkNotFound();
+      rethrow;
+    }
+  }
 
   /// A shortcut stands in for the file or folder it points to, under the
   /// shortcut's own name. Everything else is returned as it is.
@@ -68,6 +105,7 @@ class DriveService {
       name: f.name,
       mimeType: target.targetMimeType,
       modifiedTime: f.modifiedTime,
+      resourceKey: target.targetResourceKey,
     );
   }
 
@@ -93,7 +131,12 @@ class DriveService {
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
       );
-      out.addAll((page.files ?? const []).map(resolveShortcut));
+      for (final f in page.files ?? const <drive.File>[]) {
+        _learnKey(f);
+        final resolved = resolveShortcut(f);
+        _learnKey(resolved);
+        out.add(resolved);
+      }
       token = page.nextPageToken;
     } while (token != null);
     return out;
@@ -202,6 +245,44 @@ class DriveService {
       if (!_taken(candidate)) return candidate;
     }
   }
+}
+
+/// A pasted link this account can't open: it doesn't exist, or it isn't
+/// shared with this account or with "anyone with the link".
+class LinkNotFound implements Exception {
+  const LinkNotFound();
+}
+
+/// Adds the header Google needs for older link-shared files: their resource
+/// key, sent with requests about that file or about a folder's contents.
+class _ResourceKeyClient extends http.BaseClient {
+  _ResourceKeyClient(this._inner);
+
+  final http.Client _inner;
+  final Map<String, String> keys = {}; // file id -> resource key
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (keys.isNotEmpty) {
+      final url = request.url;
+      final ids = <String>{};
+      final segs = url.pathSegments;
+      final i = segs.indexOf('files');
+      if (i >= 0 && i + 1 < segs.length) ids.add(segs[i + 1]);
+      final q = url.queryParameters['q'];
+      if (q != null) {
+        for (final m in RegExp(r"'([\w-]+)' in parents").allMatches(q)) {
+          ids.add(m.group(1)!);
+        }
+      }
+      final header = [for (final id in ids) if (keys[id] != null) '$id/${keys[id]}'].join(',');
+      if (header.isNotEmpty) request.headers['X-Goog-Drive-Resource-Keys'] = header;
+    }
+    return _inner.send(request);
+  }
+
+  @override
+  void close() => _inner.close();
 }
 
 class DownloadCancelled implements Exception {

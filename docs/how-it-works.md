@@ -171,6 +171,15 @@ flowchart TD
   same name: a name is reserved as soon as it's picked. **Stop** cancels
   everything, running files included; **Try again** re-queues only the
   files that failed.
+- **Pasted links** (`lib/drive_link.dart`, `lib/paste_link.dart`) are read
+  for the file ID: `/file/d/ID`, `/drive/folders/ID`, `?id=ID`, and the
+  Docs, Sheets, Slides and Drawings `/d/ID` links, on drive.google.com,
+  docs.google.com and drive.usercontent.google.com only. The app looks the ID
+  up with the signed-in account (`files.get`), so it opens anything that
+  account can see, including "Anyone with the link" files. Files shared by
+  link before 2021 need the link's `resourcekey`; the app sends it (and the
+  keys of files listed inside such a folder) in the
+  `X-Goog-Drive-Resource-Keys` header, only on requests about that file.
 - **Where files go** is chosen once, after the first sign-in
   (`lib/download_location.dart`). **Same location every time** saves to one
   folder. **Prompt me every time** opens the folder chooser on every
@@ -196,6 +205,8 @@ lib/
   downloads.dart       Download queue: progress, stop, retry
   settings.dart        Where downloads go (same folder, or ask each time)
   download_location.dart  "Where should downloads go?" dialog
+  drive_link.dart      Reads pasted Drive/Docs links
+  paste_link.dart      "Open a shared link" dialog
   setup_wizard.dart    Setup screen for builds without a client
 scripts/
   flutter.sh           Runs flutter with the client from .env (plain or 1Password)

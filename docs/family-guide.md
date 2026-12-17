@@ -53,6 +53,22 @@ example *Downloading 3 files at once · 4 of 12 done*. Drive-Thru downloads
 a few files at the same time, and you can start more downloads while it's
 busy. Click **Details** to see each file, or **Stop** to stop everything.
 
+## Opening a link someone sent you
+
+If someone sends you a Google Drive link (to a folder or a file):
+
+1. Copy the link.
+2. In Drive-Thru, click **Paste link** at the top. The link is usually
+   already filled in; if not, click the clipboard icon or paste it.
+3. Click **Open**.
+   - A **folder** opens in Drive-Thru. Download from it like your own files.
+     Click **My Drive** to go back.
+   - A **file** shows its name with a **Download** button.
+
+If Drive-Thru says it can't open the link, the file isn't shared with
+**Anyone with the link** or with the account you're using. Ask the person to
+change the sharing, or switch to the account they shared it with.
+
 ## When it's done
 
 ![Finished downloading](images/done.png)

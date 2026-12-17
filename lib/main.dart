@@ -9,6 +9,7 @@ import 'auth.dart';
 import 'download_location.dart';
 import 'downloads.dart';
 import 'drive_service.dart';
+import 'paste_link.dart';
 import 'settings.dart';
 import 'setup_wizard.dart';
 
@@ -592,12 +593,25 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
   }
 
+  /// Opens a shared link: a folder opens here, a file downloads.
+  Future<void> _pasteLink() async {
+    final f = await showPasteLinkDialog(context, widget.service);
+    if (f == null || !mounted) return;
+    if (isFolder(f)) {
+      _goTo([FolderLocation(f.id!, f.name ?? 'Shared folder')]);
+    } else {
+      await _downloadItems([f]);
+    }
+  }
+
   List<drive.File> get _downloadable => _files.where((f) => !isUnsupportedNative(f)).toList();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final inShared = _path.first is SharedWithMe;
+    final first = _path.first;
+    final inShared = first is SharedWithMe;
+    final inMyDrive = first is FolderLocation && first.id == 'root';
     return Scaffold(
       appBar: AppBar(
         title: SegmentedButton<bool>(
@@ -606,11 +620,20 @@ class _BrowserScreenState extends State<BrowserScreen> {
             ButtonSegment(value: false, icon: Icon(Icons.folder), label: Text('My Drive')),
             ButtonSegment(value: true, icon: Icon(Icons.people), label: Text('Shared with me')),
           ],
-          selected: {inShared},
-          onSelectionChanged: (s) => _goTo(
-              [s.first ? const SharedWithMe() : const FolderLocation('root', 'My Drive')]),
+          // Neither is selected while showing a folder opened from a link.
+          emptySelectionAllowed: true,
+          selected: {if (inShared) true, if (inMyDrive) false},
+          onSelectionChanged: (s) {
+            if (s.isEmpty) return;
+            _goTo([s.first ? const SharedWithMe() : const FolderLocation('root', 'My Drive')]);
+          },
         ),
         actions: [
+          TextButton.icon(
+            onPressed: _pasteLink,
+            icon: const Icon(Icons.link),
+            label: const Text('Paste link'),
+          ),
           IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh)),
           _accountMenu(),
           const SizedBox(width: 8),
@@ -732,13 +755,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         final f = _files[i];
         final folder = isFolder(f);
         final unsupported = isUnsupportedNative(f);
-        final detail = folder
-            ? 'Folder · click to open'
-            : unsupported
-                ? 'This kind of Google file cannot be downloaded'
-                : exportFormats.containsKey(f.mimeType)
-                    ? 'Saved as a ${exportFormats[f.mimeType]!.$2.substring(1).toUpperCase()} file'
-                    : formatBytes(int.tryParse(f.size ?? ''));
+        final detail = folder ? 'Folder · click to open' : fileDetail(f);
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
           leading: Icon(_iconFor(f), size: 32, color: folder ? theme.colorScheme.primary : null),
