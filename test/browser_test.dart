@@ -85,6 +85,14 @@ void main() {
     expect(File('$out/Shopping list.docx').readAsStringSync(), 'DOCX');
     expect(File('$out/Holiday photos/beach.pdf').existsSync(), isTrue);
     expect(File('$out/Party RSVP').existsSync(), isFalse);
+
+    // Dismiss the finished bar: only the save location is left.
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pump();
+    expect(find.textContaining('Done!'), findsNothing);
+    expect(find.text('Open folder'), findsNothing);
+    expect(find.textContaining('Saving to'), findsOneWidget);
+    expect(File('$out/Tax return 2025.pdf').existsSync(), isTrue, reason: 'files stay');
   });
 
   Future<void> show(WidgetTester tester, Settings settings,

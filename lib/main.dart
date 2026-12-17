@@ -867,6 +867,11 @@ class _DownloadBar extends StatelessWidget {
                 icon: const Icon(Icons.folder_open),
                 label: const Text('Open folder'),
               ),
+              IconButton(
+                tooltip: 'Dismiss',
+                onPressed: manager.clearFinished,
+                icon: const Icon(Icons.close),
+              ),
             ]),
           );
         } else {

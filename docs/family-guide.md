@@ -74,7 +74,8 @@ change the sharing, or switch to the account they shared it with.
 ![Finished downloading](images/done.png)
 
 The bar says **Done!** and how many files were saved. Click **Open folder**
-to see them.
+to see them, or the **✕** at the end of the bar to clear it away (your files
+stay where they were saved).
 
 ## Where do my files go?
 
