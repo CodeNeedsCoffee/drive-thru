@@ -54,26 +54,30 @@ Leave billing off. Drive-Thru uses only the free Drive API.
 
 ### Testing or production?
 
-For a family, stay in **Testing**. The trade-offs:
+Stay in **Testing**. Drive-Thru reads your whole Drive, which Google counts
+as a *restricted* permission, and that limits the choices:
 
 | Mode | Who can sign in | What they see |
 |---|---|---|
 | **Testing** (recommended) | Only the test users you list, up to 100 | A "Google hasn't verified this app" page with a **Continue** button; Google asks them to sign in again every 7 days |
-| **In production, unverified** | Any Google account, 100 in total | The same warning page; no weekly sign-in |
+| **In production, unverified** | Nobody | **"This app is blocked"**, with no way to continue. Google blocks unverified apps that ask for restricted permissions like Drive access |
 | **Verified by Google** | Anyone | No warning; needs Google's review and a yearly paid security assessment, because the app reads the whole Drive |
 
-The app works the same in all three; only Google's side changes. The app's
-sign-in screen already tells people what to do on the warning page, and when
+So **don't click Publish app** unless you're getting the app verified. If
+you already did and people see "This app is blocked", click **Back to
+testing** on the Audience page and make sure each person is a test user.
+
+The app works the same either way; only Google's side changes. Its sign-in
+screen already tells people what to do on the warning page, and when
 Testing's 7-day limit runs out it sends them back to **Sign in with Google**
 with a short note.
 
-To move from Testing to production, Google wants the **Branding** page
-complete before the **Publish app** button (on the Audience page) turns on:
-an application home page and a privacy policy link, on a domain listed under
-**Authorized domains**. A GitHub Pages site you own works for both. Don't
-upload a logo unless you plan to get verified: a logo makes Google require
-verification before publishing. If you ever get the app verified, build with
-`--dart-define=GDRIVE_VERIFIED=true` to hide that tip.
+Verification needs a complete **Branding** page (an application home page
+and a privacy policy, on a domain listed under **Authorized domains**; this
+repo's `site/` folder has both, published with GitHub Pages) plus Google's
+review and a paid yearly security assessment for the Drive permission. If
+you ever get the app verified, build with `--dart-define=GDRIVE_VERIFIED=true`
+to hide the unverified-app tip.
 
 ## 2. Put the client in `.env`
 
@@ -199,6 +203,7 @@ own Drive. Nothing is shared between them, or with you.
 |---|---|---|
 | Google: **"Access blocked: Drive-Thru has not completed the Google verification process"** | That account isn't a test user | Add it under [Audience](https://console.cloud.google.com/auth/audience) > Test users |
 | Google: **"Google hasn't verified this app"** | Normal for a personal project | Click **Continue** (or **Advanced** > **Go to Drive-Thru**) |
+| Google: **"This app is blocked"** (only **Back to safety**) | The project was published to production without verification; Google blocks the Drive permission then | Click **Back to testing** under [Audience](https://console.cloud.google.com/auth/audience), and add the person as a test user |
 | App: **"This copy of the app is not set up correctly"** | Google doesn't recognise the client (`invalid_client`): wrong values, or the client was deleted | Check `.env`, then rebuild |
 | App: **"Sign-in was not finished"** | They clicked Cancel, or closed the tab before Allow | Click **Sign in with Google** again |
 | The app asks everyone to sign in again every week | Testing mode expires sign-ins after 7 days | Expected in Testing; see [Testing or production?](#testing-or-production) |
